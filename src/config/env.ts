@@ -23,6 +23,7 @@ export const env = {
   mongoUri: process.env.MONGODB_URI,
   clientOrigin: process.env.CLIENT_ORIGIN ?? "http://localhost:5173",
   jwtSecret: rawJwtSecret || "development-only-change-this-secret",
+  googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || "",
 };
 
 if (!env.mongoUri) {
