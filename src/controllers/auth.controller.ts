@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { OAuth2Client } from "google-auth-library";
 import { User } from "../models/user.model";import { env } from "../config/env";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -90,4 +91,54 @@ export async function login(req: Request, res: Response, next: NextFunction) {
 
 export async function getCurrentUser(req: Request, res: Response) {
   return res.status(200).json({ user: (req as any).user });
+}
+
+const googleClient = new OAuth2Client();
+
+export async function googleAuth(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (!env.googleClientId) {
+      return res.status(503).json({ message: "Google sign-in is not configured on the server." });
+    }
+
+    const { credential } = req.body as { credential?: string };
+    if (!credential) {
+      return res.status(400).json({ message: "Google credential token is required." });
+    }
+
+    const ticket = await googleClient.verifyIdToken({
+      idToken: credential,
+      audience: env.googleClientId,
+    });
+    const payload = ticket.getPayload();
+    if (!payload?.email) {
+      return res.status(401).json({ message: "Invalid Google account token." });
+    }
+
+    const normalizedEmail = payload.email.toLowerCase();
+    let user = await User.findOne({ email: normalizedEmail });
+
+    if (!user) {
+      const randomSecret = await bcrypt.hash(`${payload.sub}-${Date.now()}`, 10);
+      user = await User.create({
+        name: payload.name || normalizedEmail.split("@")[0],
+        email: normalizedEmail,
+        passwordHash: randomSecret,
+        role: "student",
+      });
+    }
+
+    if (!user.isActive) {
+      return res.status(401).json({ message: "Account is deactivated." });
+    }
+
+    const token = createToken(String(user._id), user.role);
+    return res.status(200).json({
+      message: "Google sign-in successful.",
+      token,
+      user: publicUser(user),
+    });
+  } catch (error) {
+    return next(error);
+  }
 }
